@@ -1,0 +1,9 @@
+---
+# requirements.yml — Coleções necessárias
+collections:
+  - name: cisco.ios
+    version: ">=4.0.0"
+  - name: ansible.netcommon
+    version: ">=5.0.0"
+  - name: google.cloud
+    version: ">=1.0.0"

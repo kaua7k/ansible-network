@@ -1,0 +1,68 @@
+---
+# =============================================================================
+# backup_cisco.yml — Backup de configuração Cisco IOS
+# Faz backup do running-config e startup-config de todos os switches/roteadores
+# Salva localmente com timestamp e opcionalmente envia para GCS/S3
+# Autor: Kauã Lima | github.com/kaua7k
+# =============================================================================
+
+- name: Backup de configuração Cisco IOS
+  hosts: cisco_switches:cisco_routers
+  gather_facts: false
+  vars:
+    backup_dir: "./backups/{{ inventory_hostname }}"
+    timestamp: "{{ lookup('pipe', 'date +%Y%m%d_%H%M%S') }}"
+    # Para GCP: defina gcs_bucket no group_vars ou extra-vars
+    # gcs_bucket: "meu-bucket-backups"
+
+  tasks:
+
+    - name: Criar diretório de backup para o host
+      ansible.builtin.file:
+        path: "{{ backup_dir }}"
+        state: directory
+        mode: '0750'
+      delegate_to: localhost
+
+    - name: Coletar running-config
+      cisco.ios.ios_config:
+        backup: true
+        backup_options:
+          filename: "running_{{ timestamp }}.cfg"
+          dir_path: "{{ backup_dir }}"
+      register: backup_result
+
+    - name: Coletar informações do dispositivo
+      cisco.ios.ios_facts:
+        gather_subset:
+          - hardware
+          - default
+      register: device_facts
+
+    - name: Salvar metadados do backup
+      ansible.builtin.copy:
+        content: |
+          hostname: {{ ansible_net_hostname | default(inventory_hostname) }}
+          model: {{ ansible_net_model | default('N/A') }}
+          version: {{ ansible_net_version | default('N/A') }}
+          serial: {{ ansible_net_serialnum | default('N/A') }}
+          backup_time: {{ timestamp }}
+          backup_file: running_{{ timestamp }}.cfg
+        dest: "{{ backup_dir }}/metadata_{{ timestamp }}.yml"
+      delegate_to: localhost
+
+    - name: Exibir resultado
+      ansible.builtin.debug:
+        msg: "Backup concluído: {{ backup_dir }}/running_{{ timestamp }}.cfg"
+
+    # ── Opcional: enviar para Google Cloud Storage ──────────────────────────
+    - name: Upload backup para GCS (opcional)
+      when: gcs_bucket is defined
+      google.cloud.gcp_storage_object:
+        action: upload
+        bucket: "{{ gcs_bucket }}"
+        src: "{{ backup_dir }}/running_{{ timestamp }}.cfg"
+        dest: "backups/cisco/{{ inventory_hostname }}/running_{{ timestamp }}.cfg"
+        project: "{{ gcp_project }}"
+        auth_kind: serviceaccount
+        service_account_file: "{{ gcp_sa_file }}"
